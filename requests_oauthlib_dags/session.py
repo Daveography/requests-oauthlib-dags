@@ -105,12 +105,12 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
 
     def authorization_url(self, url: str, **kwargs) -> tuple[str, str]:
         """Gets a Device Authorization URL by initiating a Device Authorization Request.
-        Returned `state` is the Device Code from the Device Authorization Response.
+        Returned `state` is the User Code from the Device Authorization Response.
         See `Section 3.1`_.
 
         :param url: Device Authorization Endpoint url, must be HTTPS.
         :param kwargs: Extra parameters to include.
-        :return: authorization_url, state
+        :return: A tuple of the Device Authorization URL and the User Code.
 
         .. _`Section 3.1`: https://datatracker.ietf.org/doc/html/rfc8628#section-3.1
         """
@@ -154,7 +154,7 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
         `Section 3.2`_.
 
         :param body: The response body from the token request.
-        :return: Dictionary of token parameters.
+        :return: A tuple of the verification URI and the user code (state).
         :raises: :py:class:`oauthlib.oauth2.errors.OAuth2Error` if response is invalid.
 
         A successful response should always contain:
@@ -202,9 +202,10 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
         else:
             user_url = params["verification_uri"]
 
-        # HACK: Borrow the state parameter to store the Device Code
-        state = params["device_code"]
+        # HACK: Borrow the state parameter to store the User Code
+        state = params["user_code"]
 
+        self.device_code = params["device_code"]
         self.device_code_expires_in = params["expires_in"]
 
         if "interval" in params:
@@ -236,15 +237,16 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
         :param device_auth_url: Device Authorization Endpoint url, must be HTTPS.
         :param token_url: The token endpoint, must be HTTPS.
         :param kwargs: Extra parameters to include in the authorization and token requests.
-        :return: A token dict
+        :return: An access token dict
         """
 
-        authorization_url, device_code = self.authorization_url(device_auth_url, **kwargs)
+        authorization_url, user_code = self.authorization_url(device_auth_url, **kwargs)
 
-        # TODO: Attempt to open a browser
+        # NOTE: Always display the message even if try_open_browser is False
+        # See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.3.1
         print(
             "Device authorization required; "
-            f"open the following URL in a browser and enter the code {device_code} to proceed: {authorization_url}"
+            f"open the following URL in a browser and enter the code {user_code} to proceed: {authorization_url}"
         )
 
         # Keep attempting to fetch the auth token until the user has authorized the device.
@@ -257,7 +259,7 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
         ):
             with attempt:
                 try:
-                    return self.fetch_token(token_url, device_code=device_code, **kwargs)
+                    return self.fetch_token(token_url, device_code=self.device_code, **kwargs)
 
                 except exception.SlowDownError:
                     # Authorization Server indicated that we should slow down polling by at least another 5 seconds,

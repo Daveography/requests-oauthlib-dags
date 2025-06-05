@@ -61,7 +61,21 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
         params = session.prepare_device_authorization_request_params(scope=["openid", "email", "profile"])
         self.assertEqual("openid email profile", params["scope"])
 
-    def test_should_parse_url_and_device_code_from_auth_request_response(self):
+    def test_should_parse_url_and_user_code_from_auth_request_response(self):
+        response_body = """
+{
+    "device_code": "test_device_code",
+    "user_code": "test_user_code",
+    "verification_uri": "https://example.com/verify",
+    "expires_in": 3600
+}
+"""
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+        url, state = session.parse_device_authorization_request_body_response(response_body)
+        self.assertEqual("https://example.com/verify", url)
+        self.assertEqual("test_user_code", state)
+
+    def test_should_parse_complete_url_and_user_code_from_auth_request_response(self):
         response_body = """
 {
     "device_code": "test_device_code",
@@ -74,7 +88,20 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
         session = DeviceAuthorizationGrantSession(client_id="test_client_id")
         url, state = session.parse_device_authorization_request_body_response(response_body)
         self.assertEqual("https://example.com/verify?user_code=test_user_code", url)
-        self.assertEqual("test_device_code", state)
+        self.assertEqual("test_user_code", state)
+
+    def test_should_set_device_code_from_auth_request_response(self):
+        response_body = """
+{
+    "device_code": "test_device_code",
+    "user_code": "test_user_code",
+    "verification_uri": "https://example.com/verify",
+    "expires_in": 3600
+}
+"""
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+        session.parse_device_authorization_request_body_response(response_body)
+        self.assertEqual("test_device_code", session.device_code)
 
     def test_should_set_device_code_expiry_from_auth_request_response(self):
         response_body = """
@@ -82,7 +109,6 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
     "device_code": "test_device_code",
     "user_code": "test_user_code",
     "verification_uri": "https://example.com/verify",
-    "verification_uri_complete": "https://example.com/verify?user_code=test_user_code",
     "expires_in": 3600
 }
 """
@@ -96,7 +122,6 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
     "device_code": "test_device_code",
     "user_code": "test_user_code",
     "verification_uri": "https://example.com/verify",
-    "verification_uri_complete": "https://example.com/verify?user_code=test_user_code",
     "expires_in": 3600,
     "interval": 15
 }
@@ -111,7 +136,6 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
     "device_code": "test_device_code",
     "user_code": "test_user_code",
     "verification_uri": "https://example.com/verify",
-    "verification_uri_complete": "https://example.com/verify?user_code=test_user_code",
     "expires_in": 3600
 }
 """
@@ -125,7 +149,6 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
         params = {
             "user_code": "test_user_code",
             "verification_uri": "https://example.com/verify",
-            "verification_uri_complete": "https://example.com/verify?user_code=test_user_code",
             "expires_in": 3600,
         }
 
@@ -138,7 +161,6 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
         params = {
             "device_code": "test_device_code",
             "verification_uri": "https://example.com/verify",
-            "verification_uri_complete": "https://example.com/verify?user_code=test_user_code",
             "expires_in": 3600,
         }
 
@@ -151,7 +173,6 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
         params = {
             "device_code": "test_device_code",
             "user_code": "test_user_code",
-            "verification_uri_complete": "https://example.com/verify?user_code=test_user_code",
             "expires_in": 3600,
         }
 
@@ -165,7 +186,6 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
             "device_code": "test_device_code",
             "user_code": "test_user_code",
             "verification_uri": "https://example.com/verify",
-            "verification_uri_complete": "https://example.com/verify?user_code=test_user_code",
         }
 
         with self.assertRaises(exception.MissingExpiresInError):
