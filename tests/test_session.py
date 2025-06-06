@@ -1,3 +1,4 @@
+from io import StringIO
 from unittest import TestCase, mock
 
 from oauthlib.oauth2 import BackendApplicationClient, DeviceClient
@@ -19,7 +20,7 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
     def test_should_set_client_id_and_scope_on_created_device_client(self):
         session = DeviceAuthorizationGrantSession(client_id="test_client_id", scope=["openid", "email", "profile"])
         self.assertEqual("test_client_id", session._client.client_id)
-        self.assertListEqual(["openid", "email", "profile", "offline_access"], session._client.scope)  # type: ignore
+        self.assertListEqual(["openid", "email", "profile"], session._client.scope)  # type: ignore
 
     def test_should_include_provided_default_headers(self):
         headers = {"User-Agent": "test_dags_session"}
@@ -34,7 +35,7 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
         session.send = verifier  # type: ignore
         session.get("https://i.b")
 
-    def test_should_raise_if_authorization_url_is_not_secure(self):
+    def test_authorization_url_should_raise_if_url_is_not_secure(self):
         session = DeviceAuthorizationGrantSession(client_id="test_client_id")
         with self.assertRaises(InsecureTransportError):
             session.authorization_url("http://example.com/authorize")
@@ -215,3 +216,72 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
 
         with self.assertRaises(InvalidScopeError):
             session.validate_device_access_token_response(response=response)
+
+    def test_should_raise_if_authorization_url_is_not_secure(self):
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+        with self.assertRaises(InsecureTransportError):
+            session.authorize("http://example.com/authorize", user_code="test_user_code")
+
+    def test_should_output_url_and_user_code_to_stdout(self):
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+
+        with mock.patch("sys.stdout", new=StringIO()) as mock_out:
+            session.authorize("https://example.com/verify", "test_user_code")
+            out = mock_out.getvalue()
+
+        self.assertIn("https://example.com/verify", out)
+        self.assertIn("test_user_code", out)
+
+    def test_should_attempt_to_start_browser_when_try_open_browser_true(self):
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+
+        with mock.patch("requests_oauthlib_dags.session.webbrowser.open") as mock_browser_open:
+            session.authorize("https://example.com/verify", "test_user_code", try_open_browser=True)
+            mock_browser_open.assert_called_once_with("https://example.com/verify", new=2, autoraise=True)
+
+    def test_should_output_url_and_user_code_to_stdout_even_if_try_open_browser_true(self):
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+
+        with mock.patch("requests_oauthlib_dags.session.webbrowser.open"):
+            with mock.patch("sys.stdout", new=StringIO()) as mock_out:
+                session.authorize("https://example.com/verify", "test_user_code", try_open_browser=True)
+                out = mock_out.getvalue()
+
+        self.assertIn("https://example.com/verify", out)
+        self.assertIn("test_user_code", out)
+
+    def test_check_authorization_should_return_true_if_access_token_obtained(self):
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+
+        with mock.patch("requests_oauthlib_dags.session.DeviceAuthorizationGrantSession.fetch_token") as mock_fetch:
+            mock_fetch.return_value = {"access_token": "test_access_token"}
+            result = session.check_authorization("https://example.com/token")
+
+        self.assertTrue(result)
+
+    def test_check_authorization_should_return_false_if_access_token_not_obtained(self):
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+
+        with mock.patch("requests_oauthlib_dags.session.DeviceAuthorizationGrantSession.fetch_token") as mock_fetch:
+            mock_fetch.side_effect = exception.AuthorizationPendingError()
+            result = session.check_authorization("https://example.com/token")
+
+        self.assertFalse(result)
+
+    def test_check_authorization_should_raise_if_response_is_slow_down(self):
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+
+        with mock.patch("requests_oauthlib_dags.session.DeviceAuthorizationGrantSession.fetch_token") as mock_fetch:
+            mock_fetch.side_effect = exception.SlowDownError()
+
+            with self.assertRaises(exception.SlowDownError):
+                session.check_authorization("https://example.com/token")
+
+    def test_check_authorization_should_raise_if_other_error_response(self):
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+
+        with mock.patch("requests_oauthlib_dags.session.DeviceAuthorizationGrantSession.fetch_token") as mock_fetch:
+            mock_fetch.side_effect = exception.ExpiredDeviceCodeError()
+
+            with self.assertRaises(exception.ExpiredDeviceCodeError):
+                session.check_authorization("https://example.com/token")

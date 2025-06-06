@@ -40,7 +40,7 @@ class DeviceAuthorizationGrantSessionFlowTest(TestCase):
             ]
         )
 
-        resp = session.authorize("https://example.com/authorize", "https://example.com/token")
+        resp = session.start_flow("https://example.com/authorize", "https://example.com/token")
 
         # Ensure response is the access token
         self.assertDictEqual(resp, {"access_token": "test_token"})
@@ -69,7 +69,7 @@ class DeviceAuthorizationGrantSessionFlowTest(TestCase):
         )
 
         start = time.time()
-        resp = session.authorize("https://example.com/authorize", "https://example.com/token")
+        resp = session.start_flow("https://example.com/authorize", "https://example.com/token")
         end = time.time()
 
         # Ensure response is the access token
@@ -89,7 +89,7 @@ class DeviceAuthorizationGrantSessionFlowTest(TestCase):
         )
 
         with mock.patch("sys.stdout", new=StringIO()) as mock_out:
-            session.authorize("https://example.com/authorize", "https://example.com/token")
+            session.start_flow("https://example.com/authorize", "https://example.com/token")
             out = mock_out.getvalue()
 
         self.assertIn("https://example.com/verify", out)
@@ -119,7 +119,7 @@ class DeviceAuthorizationGrantSessionFlowTest(TestCase):
         )
 
         with mock.patch("sys.stdout", new=StringIO()) as mock_out:
-            session.authorize("https://example.com/authorize", "https://example.com/token")
+            session.start_flow("https://example.com/authorize", "https://example.com/token")
             out = mock_out.getvalue()
 
         self.assertIn("https://example.com/verify?user_code=test_uri_user_code", out)
@@ -141,7 +141,7 @@ class DeviceAuthorizationGrantSessionFlowTest(TestCase):
         )
 
         with self.assertRaises(exception.ExpiredDeviceCodeError):
-            session.authorize("https://example.com/authorize", "https://example.com/token")
+            session.start_flow("https://example.com/authorize", "https://example.com/token")
 
     def test_should_raise_timeout_after_token_expired(self):
         mock_device_auth_short_expiry_response = mock.MagicMock(
@@ -167,7 +167,7 @@ class DeviceAuthorizationGrantSessionFlowTest(TestCase):
         )
 
         with self.assertRaises(exception.DeviceAuthorizationTimeoutError):
-            session.authorize("https://example.com/authorize", "https://example.com/token")
+            session.start_flow("https://example.com/authorize", "https://example.com/token")
 
     def test_should_raise_on_access_denied_response(self):
         mock_device_access_token_access_denied_response = mock.MagicMock(
@@ -185,7 +185,7 @@ class DeviceAuthorizationGrantSessionFlowTest(TestCase):
         )
 
         with self.assertRaises(AccessDeniedError):
-            session.authorize("https://example.com/authorize", "https://example.com/token")
+            session.start_flow("https://example.com/authorize", "https://example.com/token")
 
     def test_should_authorize_device_after_slow_down_response(self):
         mock_device_access_token_slow_down_response = mock.MagicMock(
@@ -205,7 +205,7 @@ class DeviceAuthorizationGrantSessionFlowTest(TestCase):
         )
 
         start = time.time()
-        resp = session.authorize("https://example.com/authorize", "https://example.com/token")
+        resp = session.start_flow("https://example.com/authorize", "https://example.com/token")
         end = time.time()
 
         # Ensure response is the access token
@@ -216,3 +216,17 @@ class DeviceAuthorizationGrantSessionFlowTest(TestCase):
 
         expected_time = interval + (interval ^ 2)
         self.assertGreaterEqual(end - start, expected_time)
+
+    def test_should_attempt_to_start_browser_when_try_open_browser_true(self):
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
+
+        session.send = mock.MagicMock(
+            side_effect=[
+                mock_device_auth_response,
+                mock_device_access_token_granted_response,
+            ]
+        )
+
+        with mock.patch("requests_oauthlib_dags.session.webbrowser.open") as mock_browser_open:
+            session.start_flow("https://example.com/authorize", "https://example.com/token", try_open_browser=True)
+            mock_browser_open.assert_called_once_with("https://example.com/verify", new=2, autoraise=True)

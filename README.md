@@ -21,6 +21,10 @@ pip install requests-oauthlib-dags
 
 ## Examples
 
+### Easy Flow
+
+This example initiates the Device Authorization Grant flow, outputs the authorization URL and user code with which the user needs to respond to `stdout`, and then blocks the thread until either the Authorization Server reports that the authorization has been approved by the user by providing an access token, the provided device code expires, or the Authorization Server otherwise reports that the grant has been denied.
+
 ```python
 from requests_oauthlib_dags import DeviceAuthorizationGrantSession
 
@@ -29,15 +33,94 @@ device_endpoint = "https://your_auth_server_device_grant_endpoint"
 token_endpoint = "https://your_auth_server_token_endpoint"
 
 session = DeviceAuthorizationGrantSession(client_id)
-token = session.authorize(
+token = session.start_flow(
     device_auth_url=device_authorization_endpoint,
     token_url=token_endpoint,
 )
+
 # Prompt with auth url is output to `stdout`; execution resumes when the auth server accepts the user device grant.
+
 print(token)
 
 # Attempt to access a protected resource:
 response = session.get("https://somesite.com/secure/resource")
+```
+
+### Automatically Open Browser to Authorization URL
+
+To have the flow process also attempt to open a browser tab to the Authorization URL, simply add the `try_open_browser` parameter:
+
+```python
+token = session.start_flow(
+    device_auth_url=device_authorization_endpoint,
+    token_url=token_endpoint,
+    try_open_browser=True,
+)
+```
+
+### Manual Flow
+
+This example provides a bit more control over the grant flow; it is essentially what `start_flow` does but you can interject any additional logic between the steps if needed:
+
+```python
+from requests_oauthlib_dags import DeviceAuthorizationGrantSession
+
+client_id = "your_client_id"
+device_endpoint = "https://your_auth_server_device_grant_endpoint"
+token_endpoint = "https://your_auth_server_token_endpoint"
+
+session = DeviceAuthorizationGrantSession(client_id)
+
+# Get the url and user code needed to authorize the device
+authorization_url, user_code = session.authorization_url(device_endpoint)
+
+# Prompt the user / attempt to open a browser window
+session.authorize(
+    authorization_url=authorization_url,
+    user_code=user_code,
+    try_open_browser=True,  # Omit or set to False to skip
+)
+
+# Block the thread until the authorization succeeds or fails
+token = session.wait_for_authorization(token_endpoint)
+```
+
+### Alternatives to Blocking with `wait_for_authorization`
+
+If you want to implement your own logic to periodically check the Authorization Server, use the `check_authorization` method.
+
+```python
+from requests_oauthlib_dags import DeviceAuthorizationGrantSession, exception
+
+client_id = "your_client_id"
+device_endpoint = "https://your_auth_server_device_grant_endpoint"
+token_endpoint = "https://your_auth_server_token_endpoint"
+
+session = DeviceAuthorizationGrantSession(client_id)
+
+# Get the url and user code needed to authorize the device
+authorization_url, user_code = session.authorization_url(device_endpoint)
+
+# Prompt the user / attempt to open a browser window
+session.authorize(
+    authorization_url=authorization_url,
+    user_code=user_code,
+    try_open_browser=True,  # Omit or set to False to skip
+)
+
+# Wrap the following in your custom loop:
+try:
+    authorized = session.check_authorization(token_endpoint)
+except exception.SlowDownError:
+    # When this occurs, you should slow down your polling by at minimum 5 seconds,
+    # or apply an exponential backoff;
+    # See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.5
+    ...
+
+if authorized:
+    print(session.token)
+    break
+
 ```
 
 ### Automatic Token Refresh
@@ -63,6 +146,7 @@ session = DeviceAuthorizationGrantSession(
     client_id,
     auto_refresh_url=token_endpoint,  # Enable auto refresh
     token_updater=update_token,
+    scope=["offline_access"], # See: https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess
 )
 
 refresh_token = keyring.get_password(keyring_service, keyring_username)  # Try to get a stored refresh token
@@ -73,7 +157,7 @@ if refresh_token is not None:
 else:
     # No existing refresh token, start the grant flow
     token = session.authorize(
-        device_auth_url=device_authorization_endpoint,
+        device_auth_url=device_endpoint,
         token_url=token_endpoint,
     )
     update_token(token)

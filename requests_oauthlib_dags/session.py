@@ -1,4 +1,5 @@
 import json
+import webbrowser
 from collections.abc import Callable
 from typing_extensions import Any
 
@@ -91,6 +92,7 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
 
         self.headers = merge_setting(headers, self.headers, dict_class=CaseInsensitiveDict)
 
+        self.device_code: str | None = None
         self.device_code_interval = device_code_interval or self.DEFAULT_DEVICE_CODE_INTERVAL_SECONDS
 
         # This hook is needed to validate possible Device Access Token Responses, as they are not currently
@@ -134,6 +136,8 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
 
         if scope:
             params["scope"] = list_to_scope(scope)
+        else:
+            params["scope"] = list_to_scope(self.scope)
 
         for k in kwargs:
             if kwargs[k]:
@@ -223,18 +227,54 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
         if "expires_in" not in params:
             raise exception.MissingExpiresInError(description="Missing expires in parameter.")
 
-    def authorize(self, device_auth_url: str, token_url: str, **kwargs) -> dict[str, Any]:
+    def start_flow(
+        self,
+        device_auth_url: str,
+        token_url: str,
+        try_open_browser: bool = False,
+        **kwargs,
+    ) -> dict[str, Any]:
         """
         Initiate the Device Authorization Grant flow; this will prompt the user to authorize the device and block
         the thread until a response is received or a timeout occurs.
 
         :param device_auth_url: Device Authorization Endpoint url, must be HTTPS.
         :param token_url: The token endpoint, must be HTTPS.
+        :param try_open_browser: If True, the session will attempt to open the
+                                 authorization URL in a web browser. Defaults to False.
         :param kwargs: Extra parameters to include in the authorization and token requests.
         :return: An access token dict
         """
 
         authorization_url, user_code = self.authorization_url(device_auth_url, **kwargs)
+
+        self.authorize(
+            authorization_url=authorization_url,
+            user_code=user_code,
+            try_open_browser=try_open_browser,
+        )
+
+        return self.wait_for_authorization(token_url, **kwargs)
+
+    def authorize(
+        self,
+        authorization_url: str,
+        user_code: str,
+        try_open_browser: bool = False,
+    ) -> None:
+        """
+        Begins the Device Authorization process by prompting the user to authorize the device via the provided
+        URL and the User Code - these can be obtained via the `authorization_url` method.
+        If `try_open_browser` is True, it will attempt to open the authorization URL in a web browser.
+
+        :param authorization_url: User Device Authorization url, must be HTTPS.
+        :param user_code: The User Code that the user will be expected to enter to authorize the device.
+        :param try_open_browser: If True, the session will attempt to open the
+                                 authorization URL in a web browser. Defaults to False.
+        """
+
+        if not is_secure_transport(authorization_url):
+            raise InsecureTransportError()
 
         # NOTE: Always display the message even if try_open_browser is False
         # See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.3.1
@@ -242,6 +282,53 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
             "Device authorization required; "
             f"open the following URL in a browser and enter the code {user_code} to proceed: {authorization_url}"
         )
+
+        if try_open_browser:
+            try:
+
+                print("Attempting to open the authorization URL in a web browser...")
+                webbrowser.open(authorization_url, new=2, autoraise=True)
+
+            except Exception as e:
+                print(f"Failed to open browser: {e}")
+
+    def check_authorization(self, token_url: str, **kwargs) -> bool:
+        """
+        Returns True if the token URL returns a valid access token for the device code, indicating that the device has
+        been authorized by the user. If the device code is still pending authorization, it will return False, or will
+        raise an exception if the Authorization Server indicates that the client should slow down polling, the user has
+        declined the request, or the device code has expired.
+
+        :param token_url: The token endpoint, must be HTTPS.
+        :param kwargs: Extra parameters to include in the fetch token requests.
+        :raises: :py:class:`requests_oauthlib_dags.exception.SlowDownError` if the Authorization Server indicates that
+            the client should slow down polling. See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.5
+        :raises: :py:class:`requests_oauthlib_dags.exception.AccessDeniedError` if the user has declined the request.
+        :raises: :py:class:`requests_oauthlib_dags.exception.ExpiredDeviceCodeError` if the Authorization Server
+            reports that the device code has expired.
+        :return: True if the device has been authorized, False otherwise.
+        """
+
+        try:
+            self.fetch_token(token_url, device_code=self.device_code, **kwargs)
+            return True
+
+        except exception.AuthorizationPendingError as err:
+            if type(err) is exception.SlowDownError:
+                raise
+
+        return False
+
+    def wait_for_authorization(self, token_url: str, **kwargs) -> dict[str, Any]:
+        """
+        When called, blocks the current thread and checks the provided token URL at regular intervals until the user
+        has authorized the device, the device code expires, or the request is otherwise declined by the user or the
+        Authorization Server.
+
+        :param token_url: The token endpoint, must be HTTPS.
+        :param kwargs: Extra parameters to include in the fetch token requests.
+        :return: An access token dict
+        """
 
         # Keep attempting to fetch the auth token until the user has authorized the device.
         # Uses the parameters from the Authorization Server to determine how long to retry, and how often.
@@ -256,12 +343,13 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
                     return self.fetch_token(token_url, device_code=self.device_code, **kwargs)
 
                 except exception.SlowDownError:
-                    # Authorization Server indicated that we should slow down polling by at least another 5 seconds,
-                    # but exponential backoff is recommended, so that's what we'll do.
+                    # Authorization Server indicated that we should slow down polling by at least another
+                    # 5 seconds, but exponential backoff is recommended, so that's what we'll do.
                     # See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.5
                     attempt.retry_state.retry_object.wait.wait_fixed *= 2  # type: ignore
                     raise
 
+        # NOTE: This should never get hit but is here for the benefit of language servers
         return self.token
 
     def validate_device_access_token_response(self, response: Response) -> Response:
