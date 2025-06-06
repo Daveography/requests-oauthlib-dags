@@ -1,6 +1,6 @@
 import json
 from collections.abc import Callable
-from typing_extensions import Any, Optional
+from typing_extensions import Any
 
 from oauthlib.oauth2.rfc6749.errors import InsecureTransportError, raise_from_error
 from oauthlib.oauth2.rfc6749.utils import is_secure_transport, list_to_scope
@@ -29,14 +29,14 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
     def __init__(
         self,
         client_id: str,
-        client: Optional[DeviceClient] = None,
-        auto_refresh_url: Optional[str] = None,
-        auto_refresh_kwargs: Optional[dict[str, Any]] = None,
-        scope: list[str] = [],
-        device_code_interval: Optional[int] = None,
-        token: Optional[dict[str, Any]] = None,
-        token_updater: Optional[Callable[[dict[str, Any]], None]] = None,
-        headers: Optional[dict[str, str]] = None,
+        client: DeviceClient | None = None,
+        auto_refresh_url: str | None = None,
+        auto_refresh_kwargs: dict[str, Any] | None = None,
+        scope: list[str] | None = None,
+        device_code_interval: int | None = None,
+        token: dict[str, Any] | None = None,
+        token_updater: Callable[[dict[str, Any]], None] | None = None,
+        headers: dict[str, str] | None = None,
         **kwargs,
     ):
         """Construct a new OAuth2 DeviceAuthorizationGrant client session.
@@ -62,12 +62,6 @@ class DeviceAuthorizationGrantSession(OAuth2Session):
         :param headers: Default headers to include on all requests. Defaults to None.
         :param kwargs: Arguments to pass to the Session constructor.
         """
-
-        # An offline access refresh token is required to maintain a long-term session without the need to
-        # re-authenticate annoyingly often; see https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess
-        # TODO: Should this be configurable?
-        if "offline_access" not in scope:
-            scope.append("offline_access")
 
         # Refresh always requires the client_id
         required_refresh_kwargs = {"client_id": client_id, "include_client_id": True}

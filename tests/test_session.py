@@ -7,18 +7,6 @@ from requests_oauthlib_dags import DeviceAuthorizationGrantSession, exception
 
 
 class DeviceAuthorizationGrantSessionTest(TestCase):
-    def test_should_add_offline_access_to_scope_when_not_provided(self):
-        session = DeviceAuthorizationGrantSession(client_id="test_client_id")
-        self.assertListEqual(["offline_access"], session.scope)  # type: ignore
-
-    def test_should_add_offline_access_to_scope_when_empty(self):
-        session = DeviceAuthorizationGrantSession(client_id="test_client_id", scope=[])
-        self.assertListEqual(["offline_access"], session.scope)  # type: ignore
-
-    def test_should_add_offline_access_to_scope_when_provided(self):
-        session = DeviceAuthorizationGrantSession(client_id="test_client_id", scope=["openid", "email", "profile"])
-        self.assertListEqual(["openid", "email", "profile", "offline_access"], session.scope)  # type: ignore
-
     def test_should_raise_if_provided_client_is_not_device_client(self):
         client = BackendApplicationClient(client_id="test_client_id")
         with self.assertRaises(ValueError):
@@ -57,6 +45,11 @@ class DeviceAuthorizationGrantSessionTest(TestCase):
         self.assertEqual("test_client_id", params["client_id"])
 
     def test_should_format_scope_in_auth_request_params(self):
+        session = DeviceAuthorizationGrantSession(client_id="test_client_id", scope=["openid", "email", "profile"])
+        params = session.prepare_device_authorization_request_params()
+        self.assertEqual("openid email profile", params["scope"])
+
+    def test_should_format_provided_scope_in_auth_request_params(self):
         session = DeviceAuthorizationGrantSession(client_id="test_client_id")
         params = session.prepare_device_authorization_request_params(scope=["openid", "email", "profile"])
         self.assertEqual("openid email profile", params["scope"])

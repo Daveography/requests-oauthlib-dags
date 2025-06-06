@@ -57,9 +57,6 @@ class DeviceAuthorizationGrantSessionFlowTest(TestCase):
         # Ensure device code in device auth request body
         self.assertIn("device_code=test_device_code", session.send.mock_calls[1][1][0].body)
 
-        # Ensure offline_access scope in device auth request body
-        self.assertIn("scope=offline_access", session.send.mock_calls[1][1][0].body)
-
     def test_should_authorize_device_with_pending_response(self):
         session = DeviceAuthorizationGrantSession(client_id="test_client_id")
 
